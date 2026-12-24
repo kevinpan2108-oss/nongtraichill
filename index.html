@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Làng Ven Sông</title>
+<style>
+:root{--paper:#fff7e6;--ink:#4a3423;--leaf:#4f8a3c;--sun:#ffc94d}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#bfe6f5;color:var(--ink);font:600 14px system-ui,sans-serif;user-select:none}
+canvas{display:block;touch-action:none}
+.pill{background:var(--paper);border-radius:20px;padding:8px 14px;box-shadow:0 3px 0 #0002}
+#top{position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top));display:flex;justify-content:space-between;gap:8px}
+#msg{position:fixed;left:16px;right:16px;top:calc(60px + env(safe-area-inset-top));text-align:center;pointer-events:none}
+#msg span{display:inline-block}
+#bottom{position:fixed;left:0;right:0;bottom:0;padding:10px 10px calc(10px + env(safe-area-inset-bottom))}
+#tabs,#items{display:flex;gap:8px;justify-content:center}
+#items{margin-bottom:8px;flex-wrap:wrap}
+button{font:inherit;color:inherit;border:0;background:var(--paper);border-radius:14px;padding:9px 7px;box-shadow:0 3px 0 #0003;min-height:44px}
+button.on{background:var(--sun)}
+button small{display:block;font-weight:500;font-size:11px}
+#tabs button{flex:1;max-width:130px}
+</style>
+</head>
+<body>
+<div id="top"><div class="pill">🪙 <span id="coin"></span></div><div class="pill">🧺 <span id="bag"></span></div></div>
+<div id="msg"></div>
+<div id="bottom"><div id="items"></div><div id="tabs"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const CROPS={carrot:{n:'Cà rốt',i:'🥕',cost:2,sell:5,t:12,c:0xf08a24},
+ tomato:{n:'Cà chua',i:'🍅',cost:5,sell:12,t:25,c:0xe0433a},
+ sun:{n:'Hướng dương',i:'🌻',cost:10,sell:26,t:45,c:0xffcc22}};
+const DECO={tree:{n:'Cây',i:'🌳',cost:30},lamp:{n:'Đèn',i:'🏮',cost:45},fence:{n:'Hàng rào',i:'🚧',cost:15},bench:{n:'Ghế',i:'🪑',cost:35}};
+const KEY='langvensong-v1';
+let S={coin:20,bag:{},plots:{},deco:{}};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.plots)S=s}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+let tab='farm',pick='carrot';
+
+const $=id=>document.getElementById(id);
+let msgT;
+function say(t){$('msg').innerHTML='<span class="pill"></span>';$('msg').firstChild.textContent=t;clearTimeout(msgT);msgT=setTimeout(()=>$('msg').innerHTML='',2500)}
+
+/* ---- cảnh 3D ---- */
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+document.body.prepend(renderer.domElement);
+const scene=new THREE.Scene();
+const sky=new THREE.Color(0xbfe6f5);scene.background=sky;
+const cam=new THREE.PerspectiveCamera(40,1,1,200);
+const hemi=new THREE.HemisphereLight(0xfff4dd,0x6b8f5a,.62);scene.add(hemi);
+const sunL=new THREE.DirectionalLight(0xffe2b0,.55);sunL.position.set(8,16,6);sunL.castShadow=true;
+sunL.shadow.mapSize.set(1024,1024);Object.assign(sunL.shadow.camera,{left:-14,right:14,top:14,bottom:-14});scene.add(sunL);
+
+const mats={};
+const mat=c=>mats[c]||(mats[c]=new THREE.MeshLambertMaterial({color:c}));
+function mesh(geo,c,x=0,y=0,z=0,parent=scene){const m=new THREE.Mesh(geo,mat(c));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;parent.add(m);return m}
+const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+const ball=r=>new THREE.IcosahedronGeometry(r,1);
+const cyl=(a,b,h,s=8)=>new THREE.CylinderGeometry(a,b,h,s);
+
+mesh(box(14,1,20),0x86c35a,0,-.5,0);                 // bờ đất
+mesh(box(6,.6,20),0x55b4d8,10,-.55,0);               // sông
+mesh(box(3,1,20),0x78b350,14.5,-.5,0);               // bờ bên kia
+mesh(box(.6,.3,20),0xe6d3a0,6.8,-.1,0);
+for(let i=0;i<4;i++)mesh(box(.55,.2,1.8),0xb07a48,6.9+i*.6,.05,4.5); // bến gỗ
+const waves=[];
+for(let i=0;i<14;i++){const w=mesh(box(.8,.04,.1),0xd8f4ff,8+Math.random()*4,-.22,-9+i*1.35);waves.push(w)}
+
+function tree(g){mesh(cyl(.15,.22,1),0x8a5a36,0,.5,0,g);mesh(ball(.75),0x3f9b4a,0,1.45,0,g);mesh(ball(.5),0x55b35a,.35,1.9,.1,g)}
+for(const [x,z] of [[-6,-9],[-4,-9.2],[-1.5,-9],[-6.3,-6.5],[14.5,-6],[14.5,1],[14.5,7],[-6.2,8.5]]){const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);tree(g)}
+// nhà
+mesh(box(2.8,1.8,2.2),0xfff0cf,2,.9,-7.5);
+const roof=mesh(new THREE.ConeGeometry(2.3,1.3,4),0xd9674a,2,2.45,-7.5);roof.rotation.y=Math.PI/4;
+mesh(box(.6,1.1,.1),0x8a5a36,2,.55,-6.37);
+
+/* ---- ô đất & ô trang trí ---- */
+const tiles=[],plantG={},decoG={};
+function tile(kind,id,x,z,c){const m=mesh(box(1.5,.16,1.5),c,x,.08,z);m.userData={kind,id};tiles.push(m)}
+for(let r=0;r<4;r++)for(let c=0;c<3;c++)tile('plot','p'+(r*3+c),-2.6+c*1.75,-2.6+r*1.75,0x9b6a42);
+let d=0;
+for(const z of [-4.8,5])for(const x of [-5,-3,-1,1,3,5])tile('deco','d'+d++,x,z,0x9ccf6e);
+for(const x of [-5,4.5])for(const z of [-2.6,-.6,1.4,3.2])tile('deco','d'+d++,x,z,0x9ccf6e);
+
+function drawPlot(id){
+ if(plantG[id]){scene.remove(plantG[id]);delete plantG[id]}
+ const p=S.plots[id];if(!p)return;
+ const t=tiles.find(o=>o.userData.id===id),g=new THREE.Group(),C=CROPS[p.k];
+ g.position.set(t.position.x,.16,t.position.z);
+ for(const [x,z] of [[-.35,-.35],[.35,-.3],[0,.35]]){
+  mesh(cyl(.04,.06,.5),0x3f8f3a,x,.25,z,g);
+  mesh(new THREE.ConeGeometry(.22,.3,6),0x58ad45,x,.4,z,g);
+  const fruit=mesh(ball(.19),C.c,x,p.k==='carrot'?.12:.62,z,g);fruit.name='fruit';
+ }
+ scene.add(g);plantG[id]=g;
+}
+function drawDeco(id){
+ if(decoG[id])return;
+ const k=S.deco[id];if(!k)return;
+ const t=tiles.find(o=>o.userData.id===id),g=new THREE.Group();g.position.set(t.position.x,.16,t.position.z);
+ if(k==='tree')tree(g);
+ if(k==='lamp'){mesh(cyl(.07,.09,1.4),0x5b4636,0,.7,0,g);const l=mesh(ball(.25),0xffd36b,0,1.55,0,g);l.material=new THREE.MeshBasicMaterial({color:0xffd36b})}
+ if(k==='fence'){for(const x of [-.6,0,.6])mesh(box(.14,.8,.14),0xf3e1bd,x,.4,0,g);for(const y of [.3,.6])mesh(box(1.5,.1,.08),0xf3e1bd,0,y,0,g)}
+ if(k==='bench'){mesh(box(1.2,.12,.45),0xb07a48,0,.4,0,g);mesh(box(1.2,.4,.1),0xb07a48,0,.7,-.2,g);for(const x of [-.5,.5])mesh(box(.1,.4,.4),0x5b4636,x,.2,0,g)}
+ scene.add(g);decoG[id]=g;
+}
+Object.keys(S.plots).forEach(drawPlot);Object.keys(S.deco).forEach(drawDeco);
+
+/* ---- giao diện ---- */
+const bagCount=()=>Object.values(S.bag).reduce((a,b)=>a+b,0);
+const bagValue=()=>Object.entries(S.bag).reduce((a,[k,n])=>a+CROPS[k].sell*n,0);
+function btn(box,html,on,fn){const b=document.createElement('button');b.innerHTML=html;if(on)b.className='on';b.onclick=fn;$(box).appendChild(b)}
+function ui(){
+ $('coin').textContent=S.coin;
+ $('bag').textContent=bagCount()?Object.entries(S.bag).filter(e=>e[1]).map(([k,n])=>CROPS[k].i+n).join(' '):'trống';
+ $('items').innerHTML='';$('tabs').innerHTML='';
+ if(tab==='farm')for(const [k,c] of Object.entries(CROPS))btn('items',`${c.i} ${c.n}<small>hạt ${c.cost} · bán ${c.sell} · ${c.t}s</small>`,pick===k,()=>{pick=k;ui()});
+ if(tab==='deco')for(const [k,c] of Object.entries(DECO))btn('items',`${c.i} ${c.n}<small>${c.cost} xu</small>`,pick===k,()=>{pick=k;ui()});
+ if(tab==='sell')btn('items',bagCount()?`Bán tất cả: +${bagValue()} xu`:'Giỏ đang trống',false,()=>{
+  if(!bagCount())return say('Hãy thu hoạch trước đã nhé');
+  const v=bagValue();S.coin+=v;S.bag={};save();ui();say('Đã bán, +'+v+' xu')});
+ for(const [k,n] of [['farm','🌱 Trồng'],['sell','🛒 Bán'],['deco','🏡 Trang trí']])btn('tabs',n,tab===k,()=>{
+  tab=k;pick=k==='deco'?'tree':'carrot';ui();if(k==='deco')say('Chạm vào ô cỏ sáng để đặt đồ')});
+}
+
+function tap(o){
+ const {kind,id}=o.userData;
+ if(kind==='plot'){
+  const p=S.plots[id];
+  if(p){
+   const C=CROPS[p.k],left=Math.ceil(C.t-(Date.now()-p.at)/1000);
+   if(left>0)return say(`${C.n} còn ${left} giây nữa chín`);
+   S.bag[p.k]=(S.bag[p.k]||0)+1;delete S.plots[id];say('Thu hoạch '+C.n+' '+C.i);
+  }else{
+   if(tab!=='farm')return say('Chuyển sang mục Trồng để gieo hạt');
+   const C=CROPS[pick];
+   if(S.coin<C.cost)return say('Chưa đủ xu mua hạt');
+   S.coin-=C.cost;S.plots[id]={k:pick,at:Date.now()};
+  }
+  drawPlot(id);
+ }else{
+  if(tab!=='deco'||S.deco[id])return;
+  const C=DECO[pick];
+  if(S.coin<C.cost)return say(`Cần ${C.cost} xu để mua ${C.n}`);
+  S.coin-=C.cost;S.deco[id]=pick;drawDeco(id);say('Làng đẹp hơn rồi '+C.i);
+ }
+ // tránh kẹt: hết xu, không còn gì để bán
+ if(S.coin<CROPS.carrot.cost&&!bagCount()&&!Object.keys(S.plots).length){S.coin=CROPS.carrot.cost*3;say('Hàng xóm tặng bạn ít xu mua hạt 🎁')}
+ save();ui();
+}
+
+const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();
+function hit(x,y){ptr.set(x/innerWidth*2-1,-(y/innerHeight)*2+1);ray.setFromCamera(ptr,cam);const h=ray.intersectObjects(tiles)[0];if(h)tap(h.object)}
+let down;
+renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+renderer.domElement.addEventListener('pointerup',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<14)hit(e.clientX,e.clientY)});
+
+function resize(){
+ const w=innerWidth,h=innerHeight;renderer.setSize(w,h);cam.aspect=w/h;
+ // màn hình dọc: lùi camera để thấy đủ các ô từ x=-6 đến 8
+ const dist=Math.max(25,15.5/(2*Math.tan(20*Math.PI/180)*cam.aspect));
+ cam.position.set(1.4,dist*.82,dist*.62);cam.lookAt(1.4,0,.3);cam.updateProjectionMatrix();
+}
+addEventListener('resize',resize);resize();
+
+const night=new THREE.Color(0x3b4a7a),day=new THREE.Color(0xbfe6f5);
+function loop(ms){
+ const t=ms/1000;
+ const n=Math.max(0,-Math.cos(t/180*Math.PI*2))*.8; // chu kỳ ngày đêm 3 phút
+ sky.copy(day).lerp(night,n);hemi.intensity=.62-.25*n;sunL.intensity=.55-.35*n;
+ waves.forEach((w,i)=>w.position.x=10+Math.sin(t*.6+i*1.7)*2);
+ for(const [id,g] of Object.entries(plantG)){
+  const p=S.plots[id],k=Math.min(1,(Date.now()-p.at)/1000/CROPS[p.k].t);
+  g.scale.setScalar(.35+.65*k);
+  g.children.forEach(c=>{if(c.name==='fruit')c.visible=k>=1});
+  g.position.y=.16+(k>=1?Math.abs(Math.sin(t*3))*.12:0); // cây chín thì nhún
+ }
+ renderer.render(scene,cam);requestAnimationFrame(loop);
+}
+ui();requestAnimationFrame(loop);
+say('Chạm vào ô đất để trồng cà rốt 🥕');
+</script>
+</body>
+</html>
