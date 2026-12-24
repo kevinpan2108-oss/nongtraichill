@@ -15,7 +15,13 @@ canvas{display:block;touch-action:none}
 #msg span{display:inline-block}
 #bottom{position:fixed;left:0;right:0;bottom:0;padding:10px 10px calc(10px + env(safe-area-inset-bottom))}
 #tabs,#items{display:flex;gap:8px;justify-content:center}
-#items{margin-bottom:8px;flex-wrap:wrap}
+#items{margin-bottom:8px;justify-content:safe center;overflow-x:auto;padding-bottom:4px}
+#items button{flex:none}
+#items button.lock{opacity:.6}
+#cam{position:fixed;right:10px;top:calc(96px + env(safe-area-inset-top));display:flex;flex-direction:column;gap:8px}
+#cam button{width:44px;font-size:18px}
+#marks{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#marks span{position:absolute;transform:translate(-50%,-100%);background:var(--paper);border-radius:10px;padding:1px 5px;font-size:11px;white-space:nowrap}
 button{font:inherit;color:inherit;border:0;background:var(--paper);border-radius:14px;padding:9px 7px;box-shadow:0 3px 0 #0003;min-height:44px}
 button.on{background:var(--sun)}
 button small{display:block;font-weight:500;font-size:11px}
@@ -23,19 +29,28 @@ button small{display:block;font-weight:500;font-size:11px}
 </style>
 </head>
 <body>
-<div id="top"><div class="pill">🪙 <span id="coin"></span></div><div class="pill">🧺 <span id="bag"></span></div></div>
+<div id="marks"></div>
+<div id="top"><div class="pill">🪙 <span id="coin"></span></div><div class="pill">⭐ <span id="lv"></span></div><div class="pill">🧺 <span id="bag"></span></div></div>
 <div id="msg"></div>
+<div id="cam"><button id="rl" aria-label="Xoay trái">⟲</button><button id="rr" aria-label="Xoay phải">⟳</button><button id="zi" aria-label="Phóng to">＋</button><button id="zo" aria-label="Thu nhỏ">－</button><button id="home" aria-label="Về giữa">⌂</button></div>
 <div id="bottom"><div id="items"></div><div id="tabs"></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-const CROPS={carrot:{n:'Cà rốt',i:'🥕',cost:2,sell:5,t:12,c:0xf08a24},
- tomato:{n:'Cà chua',i:'🍅',cost:5,sell:12,t:25,c:0xe0433a},
- sun:{n:'Hướng dương',i:'🌻',cost:10,sell:26,t:45,c:0xffcc22}};
+const CROPS={carrot:{n:'Cà rốt',i:'🥕',cost:2,sell:5,t:12,c:0xf08a24,lv:1,xp:2},
+ tomato:{n:'Cà chua',i:'🍅',cost:5,sell:12,t:25,c:0xe0433a,lv:1,xp:4},
+ sun:{n:'Hướng dương',i:'🌻',cost:10,sell:24,t:45,c:0xffcc22,lv:2,xp:7},
+ corn:{n:'Ngô',i:'🌽',cost:16,sell:38,t:70,c:0xf6df4a,lv:3,xp:11},
+ berry:{n:'Dâu tây',i:'🍓',cost:25,sell:60,t:100,c:0xe8305a,lv:4,xp:16},
+ pumpkin:{n:'Bí ngô',i:'🎃',cost:40,sell:100,t:160,c:0xef7d1a,lv:5,xp:26}};
 const DECO={tree:{n:'Cây',i:'🌳',cost:30},lamp:{n:'Đèn',i:'🏮',cost:45},fence:{n:'Hàng rào',i:'🚧',cost:15},bench:{n:'Ghế',i:'🪑',cost:35}};
 const KEY='langvensong-v1';
 let S={coin:20,bag:{},plots:{},deco:{}};
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.plots)S=s}catch(e){}
+S.xp=S.xp||0;S.extra=S.extra||0;S.orders=S.orders||[];
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const level=()=>Math.floor(Math.sqrt(S.xp/20))+1; // cấp 2 = 20 xp, cấp 3 = 80, cấp 4 = 180...
+const nextXp=()=>20*level()**2;
+const plotPrice=()=>40+S.extra*40;
 let tab='farm',pick='carrot';
 
 const $=id=>document.getElementById(id);
@@ -49,10 +64,10 @@ renderer.shadowMap.enabled=true;
 document.body.prepend(renderer.domElement);
 const scene=new THREE.Scene();
 const sky=new THREE.Color(0xbfe6f5);scene.background=sky;
-const cam=new THREE.PerspectiveCamera(40,1,1,200);
+const cam=new THREE.PerspectiveCamera(40,1,1,300);scene.fog=new THREE.Fog(0xbfe6f5,55,120);
 const hemi=new THREE.HemisphereLight(0xfff4dd,0x6b8f5a,.62);scene.add(hemi);
 const sunL=new THREE.DirectionalLight(0xffe2b0,.55);sunL.position.set(8,16,6);sunL.castShadow=true;
-sunL.shadow.mapSize.set(1024,1024);Object.assign(sunL.shadow.camera,{left:-14,right:14,top:14,bottom:-14});scene.add(sunL);
+sunL.shadow.mapSize.set(2048,2048);Object.assign(sunL.shadow.camera,{left:-24,right:24,top:24,bottom:-24});scene.add(sunL);
 
 const mats={};
 const mat=c=>mats[c]||(mats[c]=new THREE.MeshLambertMaterial({color:c}));
@@ -61,43 +76,81 @@ const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
 const ball=r=>new THREE.IcosahedronGeometry(r,1);
 const cyl=(a,b,h,s=8)=>new THREE.CylinderGeometry(a,b,h,s);
 
-mesh(box(14,1,20),0x86c35a,0,-.5,0);                 // bờ đất
-mesh(box(6,.6,20),0x55b4d8,10,-.55,0);               // sông
-mesh(box(3,1,20),0x78b350,14.5,-.5,0);               // bờ bên kia
-mesh(box(.6,.3,20),0xe6d3a0,6.8,-.1,0);
+mesh(box(34,1,44),0x86c35a,-10,-.5,0);              // bờ làng
+mesh(box(14,1,44),0x78b350,20,-.5,0);                // bờ rừng
+mesh(box(6,.4,44),0x2f7f9e,10,-1,0);                 // đáy sông
+for(const x of [6.8,13.2])mesh(box(.6,.3,44),0xe6d3a0,x,-.1,0);
+const waterGeo=new THREE.PlaneGeometry(6,44,8,60);waterGeo.rotateX(-Math.PI/2);
+const water=new THREE.Mesh(waterGeo,new THREE.MeshPhongMaterial({color:0x55b4d8,transparent:true,opacity:.88,shininess:80,flatShading:true}));
+water.position.set(10,-.3,0);water.receiveShadow=true;scene.add(water);
 for(let i=0;i<4;i++)mesh(box(.55,.2,1.8),0xb07a48,6.9+i*.6,.05,4.5); // bến gỗ
-const waves=[];
-for(let i=0;i<14;i++){const w=mesh(box(.8,.04,.1),0xd8f4ff,8+Math.random()*4,-.22,-9+i*1.35);waves.push(w)}
-
+// cầu gỗ
+for(let i=0;i<13;i++){const x=7+i*.5,y=.1+Math.sin(i/12*Math.PI)*.7;mesh(box(.52,.16,2),0xb98352,x,y,-7);if(i%3===0)for(const z of [-7.9,-6.1]){mesh(box(.12,.8,.12),0x7d5233,x,y+.4,z)}}
+// ngẫu nhiên cố định để làng không đổi mỗi lần mở
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const at=(x,z,sc=1)=>{const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(sc);g.rotation.y=rnd()*6;scene.add(g);return g};
 function tree(g){mesh(cyl(.15,.22,1),0x8a5a36,0,.5,0,g);mesh(ball(.75),0x3f9b4a,0,1.45,0,g);mesh(ball(.5),0x55b35a,.35,1.9,.1,g)}
-for(const [x,z] of [[-6,-9],[-4,-9.2],[-1.5,-9],[-6.3,-6.5],[14.5,-6],[14.5,1],[14.5,7],[-6.2,8.5]]){const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);tree(g)}
+function pine(g){mesh(cyl(.14,.18,.6),0x7d5233,0,.3,0,g);for(const [r,y] of [[.8,1],[.62,1.55],[.42,2.05]])mesh(new THREE.ConeGeometry(r,.9,7),0x2f7d4c,0,y,0,g)}
+for(let i=0;i<70;i++)(rnd()<.55?pine:tree)(at(15+rnd()*11,-20+rnd()*40,.8+rnd()*.6));   // khu rừng
+for(let i=0;i<26;i++)tree(at(-12-rnd()*12,rnd()*24-4,.8+rnd()*.5));
+for(let i=0;i<20;i++)pine(at(-22+rnd()*27,-12-rnd()*9,.8+rnd()*.5));
+for(const [x,z] of [[-6,-9],[-4,-9.2],[-1.5,-9],[-6.3,-6.5],[-6.2,8.5]])tree(at(x,z));
+// đồi hoa
+const petals=[0xff7fa8,0xffd23f,0xffffff,0xb48cff];
+for(const [x,z,r] of [[-14,-8,5],[-10,-11,3.5],[-18,-5,4]]){
+ const hill=mesh(new THREE.SphereGeometry(r,20,12),0x93cc5f,x,-.1,z);hill.scale.y=.35;
+ for(let i=0;i<r*12;i++){const a=rnd()*6.28,d=Math.sqrt(rnd())*r*.92;mesh(ball(.14),petals[i%4],x+Math.cos(a)*d,.35*Math.sqrt(r*r-d*d),z+Math.sin(a)*d).castShadow=false}
+}
+// cỏ, đá, hoa dại
+for(let i=0;i<260;i++){const x=-24+rnd()*30,z=-20+rnd()*40;if(Math.abs(x)<7&&Math.abs(z)<10)continue;
+ const k=rnd();const m=k<.7?mesh(new THREE.ConeGeometry(.12,.4,4),0x5fa844,x,.18,z):k<.85?mesh(ball(.2+rnd()*.2),0xaab0a6,x,.08,z):mesh(ball(.13),petals[i%4],x,.15,z);m.castShadow=false}
+for(const z of [-3,2,9,13]){const m=mesh(cyl(.45,.45,.04,10),0x5fae55,7.9+rnd()*.6,-.2,z);mesh(ball(.14),0xff9fc0,0,.12,0,m)}
 // nhà
-mesh(box(2.8,1.8,2.2),0xfff0cf,2,.9,-7.5);
-const roof=mesh(new THREE.ConeGeometry(2.3,1.3,4),0xd9674a,2,2.45,-7.5);roof.rotation.y=Math.PI/4;
-mesh(box(.6,1.1,.1),0x8a5a36,2,.55,-6.37);
+function house(x,z,wall,roofC){const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);
+ mesh(box(2.8,1.8,2.2),wall,0,.9,0,g);const r=mesh(new THREE.ConeGeometry(2.3,1.3,4),roofC,0,2.45,0,g);r.rotation.y=Math.PI/4;
+ mesh(box(.6,1.1,.1),0x8a5a36,0,.55,1.13,g);for(const dx of [-.85,.85])mesh(box(.5,.5,.08),0x9fdcf0,dx,1.05,1.13,g);mesh(box(.35,.9,.35),0xa8705a,.8,2.6,-.3,g)}
+house(2,-7.5,0xfff0cf,0xd9674a);house(-10,4,0xfde2d0,0x4f8fbf);house(-9,11,0xe9f3d5,0xc98a3d);
+for(let z=-8;z<14;z+=1.1)mesh(box(1,.04,.9),0xd9c193,-7.2,.02,z).castShadow=false; // đường làng
+// mây, vịt, bướm
+const clouds=[],ducks=[],flies=[];
+for(let i=0;i<7;i++){const g=new THREE.Group();for(const [dx,r] of [[0,1.2],[1.2,.8],[-1.2,.9]]){const m=mesh(ball(r),0xffffff,dx,0,0,g);m.castShadow=m.receiveShadow=false}g.position.set(-30+i*9,11+rnd()*3,-24-rnd()*14);scene.add(g);clouds.push(g)}
+for(let i=0;i<3;i++){const g=new THREE.Group();mesh(ball(.3),0xffffff,0,0,0,g);mesh(ball(.18),0xffffff,0,.28,.22,g);mesh(box(.12,.07,.16),0xf59a23,0,.26,.42,g);scene.add(g);ducks.push(g)}
+for(let i=0;i<5;i++){const g=new THREE.Group();for(const x of [-.09,.09])mesh(box(.16,.02,.12),petals[i%4],x,0,0,g);scene.add(g);flies.push(g)}
 
 /* ---- ô đất & ô trang trí ---- */
 const tiles=[],plantG={},decoG={};
 function tile(kind,id,x,z,c){const m=mesh(box(1.5,.16,1.5),c,x,.08,z);m.userData={kind,id};tiles.push(m)}
 for(let r=0;r<4;r++)for(let c=0;c<3;c++)tile('plot','p'+(r*3+c),-2.6+c*1.75,-2.6+r*1.75,0x9b6a42);
+for(let r=0;r<4;r++)tile('plot','p'+(12+r),2.65,-2.6+r*1.75,0x9b6a42);
+const isOpen=id=>+id.slice(1)<12+S.extra;
+function paintPlots(){for(const t of tiles){const {kind,id}=t.userData;if(kind!=='plot')continue;const p=S.plots[id];
+ t.material=mat(!isOpen(id)?0xa9a68c:p&&p.w?0x6e4428:0xb07a4e)}}
 let d=0;
 for(const z of [-4.8,5])for(const x of [-5,-3,-1,1,3,5])tile('deco','d'+d++,x,z,0x9ccf6e);
 for(const x of [-5,4.5])for(const z of [-2.6,-.6,1.4,3.2])tile('deco','d'+d++,x,z,0x9ccf6e);
 
 function drawPlot(id){
  if(plantG[id]){scene.remove(plantG[id]);delete plantG[id]}
+ paintPlots();
  const p=S.plots[id];if(!p)return;
- const t=tiles.find(o=>o.userData.id===id),g=new THREE.Group(),C=CROPS[p.k];
+ const t=tiles.find(o=>o.userData.id===id),g=new THREE.Group(),C=CROPS[p.k],k=p.k;
  g.position.set(t.position.x,.16,t.position.z);
+ const fruit=(geo,x,y,z,c=C.c)=>{const m=mesh(geo,c,x,y,z,g);m.name='fruit';return m};
  for(const [x,z] of [[-.35,-.35],[.35,-.3],[0,.35]]){
-  mesh(cyl(.04,.06,.5),0x3f8f3a,x,.25,z,g);
-  mesh(new THREE.ConeGeometry(.22,.3,6),0x58ad45,x,.4,z,g);
-  const fruit=mesh(ball(.19),C.c,x,p.k==='carrot'?.12:.62,z,g);fruit.name='fruit';
+  const h=k==='corn'?1.1:k==='sun'?.85:k==='tomato'?.6:.3;
+  mesh(cyl(.04,.06,h),0x3f8f3a,x,h/2,z,g);
+  mesh(new THREE.ConeGeometry(k==='pumpkin'||k==='berry'?.34:.22,.28,6),0x58ad45,x,k==='pumpkin'||k==='berry'?.14:h*.6,z,g);
+  if(k==='carrot')fruit(new THREE.ConeGeometry(.16,.34,8),x,.12,z).rotation.x=Math.PI;
+  if(k==='tomato')for(const [a,b] of [[.14,.45],[-.13,.3]])fruit(ball(.13),x+a,b,z+.08);
+  if(k==='sun'){fruit(cyl(.24,.24,.08,10),x,.95,z).rotation.x=1.1;fruit(cyl(.11,.11,.1,10),x,.97,z+.04,0x6b4220).rotation.x=1.1}
+  if(k==='corn')for(const a of [-.12,.12])fruit(cyl(.08,.1,.36),x+a,.65,z).rotation.z=-a*3;
+  if(k==='berry')for(const [a,b] of [[.2,.14],[-.18,.1],[0,.2]])fruit(ball(.1),x+a,.18,z+b);
+  if(k==='pumpkin')fruit(ball(.26),x,.2,z+.1).scale.y=.75;
  }
  scene.add(g);plantG[id]=g;
 }
 function drawDeco(id){
- if(decoG[id])return;
+ if(decoG[id]){scene.remove(decoG[id]);delete decoG[id]}
  const k=S.deco[id];if(!k)return;
  const t=tiles.find(o=>o.userData.id===id),g=new THREE.Group();g.position.set(t.position.x,.16,t.position.z);
  if(k==='tree')tree(g);
@@ -106,81 +159,157 @@ function drawDeco(id){
  if(k==='bench'){mesh(box(1.2,.12,.45),0xb07a48,0,.4,0,g);mesh(box(1.2,.4,.1),0xb07a48,0,.7,-.2,g);for(const x of [-.5,.5])mesh(box(.1,.4,.4),0x5b4636,x,.2,0,g)}
  scene.add(g);decoG[id]=g;
 }
-Object.keys(S.plots).forEach(drawPlot);Object.keys(S.deco).forEach(drawDeco);
+paintPlots();Object.keys(S.plots).forEach(drawPlot);Object.keys(S.deco).forEach(drawDeco);
 
-/* ---- giao diện ---- */
+/* ---- kinh tế ---- */
 const bagCount=()=>Object.values(S.bag).reduce((a,b)=>a+b,0);
 const bagValue=()=>Object.entries(S.bag).reduce((a,[k,n])=>a+CROPS[k].sell*n,0);
-function btn(box,html,on,fn){const b=document.createElement('button');b.innerHTML=html;if(on)b.className='on';b.onclick=fn;$(box).appendChild(b)}
+const unlocked=()=>Object.keys(CROPS).filter(k=>CROPS[k].lv<=level());
+function newOrder(){const a=unlocked(),k=a[Math.floor(Math.random()*a.length)],n=2+Math.floor(Math.random()*4);
+ return{k,n,coin:Math.round(CROPS[k].sell*n*1.5),xp:CROPS[k].xp*n}}
+while(S.orders.length<3)S.orders.push(newOrder());
+function gain(xp){const a=level();S.xp+=xp;if(level()>a){const nw=Object.values(CROPS).filter(c=>c.lv===level()).map(c=>c.i+' '+c.n);say('Lên cấp '+level()+'!'+(nw.length?' Mở khóa '+nw.join(', '):''))}}
+const left=p=>Math.ceil(CROPS[p.k].t-(Date.now()-p.at)/1000);
+function harvest(id){const p=S.plots[id],C=CROPS[p.k];S.bag[p.k]=(S.bag[p.k]||0)+1;delete S.plots[id];say('Thu hoạch '+C.n+' '+C.i);gain(C.xp);drawPlot(id)}
+function sprinkle(id){const p=S.plots[id],l=left(p);if(p.w||l<=0)return false;p.w=1;p.at-=l*300;paintPlots();return true} // tưới: bớt 30% thời gian còn lại
+function plant(id){const C=CROPS[pick];if(S.coin<C.cost)return false;S.coin-=C.cost;S.plots[id]={k:pick,at:Date.now()};drawPlot(id);return true}
+function rescue(){if(S.coin<CROPS.carrot.cost&&!bagCount()&&!Object.keys(S.plots).length){S.coin=CROPS.carrot.cost*3;say('Hàng xóm tặng bạn ít xu mua hạt 🎁')}}
+function commit(){rescue();save();ui()}
+const allPlots=()=>tiles.filter(t=>t.userData.kind==='plot'&&isOpen(t.userData.id)).map(t=>t.userData.id);
+
+/* ---- giao diện ---- */
+function btn(box,html,on,fn,cls){const b=document.createElement('button');b.innerHTML=html;b.className=(on?'on ':'')+(cls||'');b.onclick=fn;$(box).appendChild(b)}
 function ui(){
- $('coin').textContent=S.coin;
- $('bag').textContent=bagCount()?Object.entries(S.bag).filter(e=>e[1]).map(([k,n])=>CROPS[k].i+n).join(' '):'trống';
- $('items').innerHTML='';$('tabs').innerHTML='';
- if(tab==='farm')for(const [k,c] of Object.entries(CROPS))btn('items',`${c.i} ${c.n}<small>hạt ${c.cost} · bán ${c.sell} · ${c.t}s</small>`,pick===k,()=>{pick=k;ui()});
- if(tab==='deco')for(const [k,c] of Object.entries(DECO))btn('items',`${c.i} ${c.n}<small>${c.cost} xu</small>`,pick===k,()=>{pick=k;ui()});
- if(tab==='sell')btn('items',bagCount()?`Bán tất cả: +${bagValue()} xu`:'Giỏ đang trống',false,()=>{
-  if(!bagCount())return say('Hãy thu hoạch trước đã nhé');
-  const v=bagValue();S.coin+=v;S.bag={};save();ui();say('Đã bán, +'+v+' xu')});
- for(const [k,n] of [['farm','🌱 Trồng'],['sell','🛒 Bán'],['deco','🏡 Trang trí']])btn('tabs',n,tab===k,()=>{
-  tab=k;pick=k==='deco'?'tree':'carrot';ui();if(k==='deco')say('Chạm vào ô cỏ sáng để đặt đồ')});
+ $('coin').textContent=S.coin;$('lv').textContent=`Cấp ${level()} · ${S.xp}/${nextXp()}`;
+ $('bag').textContent=bagCount()||'trống';
+ const sc=$('items').scrollLeft;$('items').innerHTML='';$('tabs').innerHTML='';
+ if(tab==='farm'){
+  btn('items','🌱 Gieo hết',false,()=>{let n=0;for(const id of allPlots())if(!S.plots[id]&&plant(id))n++;say(n?`Đã gieo ${n} ô`:'Không còn ô trống hoặc thiếu xu');commit()});
+  btn('items','💧 Tưới hết',false,()=>{let n=0;for(const id of allPlots())if(S.plots[id]&&sprinkle(id))n++;say(n?`Đã tưới ${n} ô`:'Không có cây cần tưới');commit()});
+  btn('items','🧺 Gặt hết',false,()=>{let n=0;for(const id of allPlots())if(S.plots[id]&&left(S.plots[id])<=0){harvest(id);n++}say(n?`Đã thu hoạch ${n} ô`:'Chưa có cây chín');commit()});
+  for(const [k,c] of Object.entries(CROPS)){const lock=c.lv>level();
+   btn('items',`${lock?'🔒':c.i} ${c.n}<small>${lock?'mở ở cấp '+c.lv:`hạt ${c.cost} · bán ${c.sell} · ${c.t}s`}</small>`,pick===k,()=>{if(lock)return say(`Đạt cấp ${c.lv} để trồng ${c.n}`);pick=k;ui()},lock?'lock':'')}
+ }
+ if(tab==='sell'){
+  btn('items',bagCount()?`Bán tất cả<small>+${bagValue()} xu</small>`:'Giỏ đang trống',false,()=>{
+   if(!bagCount())return say('Hãy thu hoạch trước đã nhé');const v=bagValue();S.coin+=v;S.bag={};say('Đã bán, +'+v+' xu');commit()});
+  for(const [k,n] of Object.entries(S.bag))if(n)btn('items',`${CROPS[k].i} × ${n}<small>bán +${n*CROPS[k].sell}</small>`,false,()=>{S.coin+=n*CROPS[k].sell;delete S.bag[k];commit()});
+ }
+ if(tab==='order')S.orders.forEach((o,i)=>{const have=S.bag[o.k]||0,ok=have>=o.n;
+  btn('items',`${CROPS[o.k].i} ${have}/${o.n}<small>+${o.coin} xu · +${o.xp}⭐</small><small>${ok?'Chạm để giao':'Đổi đơn (5 xu)'}</small>`,ok,()=>{
+   if(ok){S.bag[o.k]-=o.n;if(!S.bag[o.k])delete S.bag[o.k];S.coin+=o.coin;say(`Giao hàng xong, +${o.coin} xu`);gain(o.xp)}
+   else{if(S.coin<5)return say('Cần 5 xu để đổi đơn');S.coin-=5}
+   S.orders[i]=newOrder();commit()})});
+ if(tab==='deco'){
+  for(const [k,c] of Object.entries(DECO))btn('items',`${c.i} ${c.n}<small>${c.cost} xu</small>`,pick===k,()=>{pick=k;ui()});
+  btn('items','🧹 Gỡ<small>hoàn nửa xu</small>',pick==='remove',()=>{pick='remove';ui()});
+ }
+ for(const [k,n] of [['farm','🌱 Trồng'],['sell','🛒 Bán'],['order','📋 Đơn'],['deco','🏡 Làng']])btn('tabs',n,tab===k,()=>{
+  tab=k;pick=k==='deco'?'tree':'carrot';$('items').scrollLeft=0;ui();if(k==='deco')say('Chạm vào ô cỏ sáng để đặt đồ')});
+ $('items').scrollLeft=sc;
 }
 
 function tap(o){
  const {kind,id}=o.userData;
  if(kind==='plot'){
+  if(!isOpen(id)){
+   if(+id.slice(1)!==12+S.extra)return say('Hãy mở ô đất khóa ở phía trên trước');
+   if(S.coin<plotPrice())return say(`Cần ${plotPrice()} xu để mở ô đất`);
+   S.coin-=plotPrice();S.extra++;paintPlots();say('Đã mở thêm một ô đất');return commit();
+  }
   const p=S.plots[id];
   if(p){
-   const C=CROPS[p.k],left=Math.ceil(C.t-(Date.now()-p.at)/1000);
-   if(left>0)return say(`${C.n} còn ${left} giây nữa chín`);
-   S.bag[p.k]=(S.bag[p.k]||0)+1;delete S.plots[id];say('Thu hoạch '+C.n+' '+C.i);
+   if(left(p)<=0)harvest(id);
+   else if(sprinkle(id))say('Tưới nước 💧 cây lớn nhanh hơn');
+   else return say(`${CROPS[p.k].n} còn ${left(p)} giây nữa chín`);
   }else{
    if(tab!=='farm')return say('Chuyển sang mục Trồng để gieo hạt');
-   const C=CROPS[pick];
-   if(S.coin<C.cost)return say('Chưa đủ xu mua hạt');
-   S.coin-=C.cost;S.plots[id]={k:pick,at:Date.now()};
+   if(!plant(id))return say('Chưa đủ xu mua hạt');
   }
-  drawPlot(id);
  }else{
-  if(tab!=='deco'||S.deco[id])return;
-  const C=DECO[pick];
-  if(S.coin<C.cost)return say(`Cần ${C.cost} xu để mua ${C.n}`);
-  S.coin-=C.cost;S.deco[id]=pick;drawDeco(id);say('Làng đẹp hơn rồi '+C.i);
+  if(tab!=='deco')return;
+  if(pick==='remove'){const k=S.deco[id];if(!k)return;S.coin+=Math.floor(DECO[k].cost/2);delete S.deco[id];scene.remove(decoG[id]);delete decoG[id]}
+  else{if(S.deco[id])return;const C=DECO[pick];if(S.coin<C.cost)return say(`Cần ${C.cost} xu để mua ${C.n}`);
+   S.coin-=C.cost;S.deco[id]=pick;drawDeco(id);say('Làng đẹp hơn rồi '+C.i)}
  }
- // tránh kẹt: hết xu, không còn gì để bán
- if(S.coin<CROPS.carrot.cost&&!bagCount()&&!Object.keys(S.plots).length){S.coin=CROPS.carrot.cost*3;say('Hàng xóm tặng bạn ít xu mua hạt 🎁')}
- save();ui();
+ commit();
 }
 
-const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();
-function hit(x,y){ptr.set(x/innerWidth*2-1,-(y/innerHeight)*2+1);ray.setFromCamera(ptr,cam);const h=ray.intersectObjects(tiles)[0];if(h)tap(h.object)}
-let down;
-renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
-renderer.domElement.addEventListener('pointerup',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<14)hit(e.clientX,e.clientY)});
-
+/* ---- camera: kéo để đi, hai ngón để phóng to và xoay ---- */
+const view={x:1.2,z:.3,yaw:0,zoom:1};
+let base=25;
+function place(){
+ view.x=Math.max(-18,Math.min(20,view.x));view.z=Math.max(-14,Math.min(16,view.z));view.zoom=Math.max(.45,Math.min(1.8,view.zoom));
+ const d=base*view.zoom;
+ cam.position.set(view.x+Math.sin(view.yaw)*d*.62,d*.78,view.z+Math.cos(view.yaw)*d*.62);
+ cam.lookAt(view.x,0,view.z);cam.updateMatrixWorld();
+}
 function resize(){
- const w=innerWidth,h=innerHeight;renderer.setSize(w,h);cam.aspect=w/h;
- // màn hình dọc: lùi camera để thấy đủ các ô từ x=-6 đến 8
- const dist=Math.max(25,15.5/(2*Math.tan(20*Math.PI/180)*cam.aspect));
- cam.position.set(1.4,dist*.82,dist*.62);cam.lookAt(1.4,0,.3);cam.updateProjectionMatrix();
+ const w=innerWidth,h=innerHeight;renderer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();
+ base=Math.max(22,13/(2*Math.tan(20*Math.PI/180)*cam.aspect));place();
 }
 addEventListener('resize',resize);resize();
+const ray=new THREE.Raycaster(),ptr=new THREE.Vector2(),ground=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+function cast(x,y){ptr.set(x/innerWidth*2-1,-(y/innerHeight)*2+1);ray.setFromCamera(ptr,cam)}
+function onGround(x,y){cast(x,y);return ray.ray.intersectPlane(ground,new THREE.Vector3())}
+const fingers=new Map();let moved=false;
+const el=renderer.domElement;
+el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId);if(!fingers.size)moved=false;else moved=true;fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY})});
+el.addEventListener('pointermove',e=>{
+ const f=fingers.get(e.pointerId);if(!f)return;
+ if(fingers.size===1){
+  if(!moved&&Math.hypot(e.clientX-f.sx,e.clientY-f.sy)<12)return;
+  moved=true;const a=onGround(f.x,f.y),b=onGround(e.clientX,e.clientY);
+  if(a&&b){view.x+=a.x-b.x;view.z+=a.z-b.z}
+ }else{
+  const o=[...fingers].find(q=>q[0]!==e.pointerId)[1];
+  view.zoom*=Math.hypot(f.x-o.x,f.y-o.y)/Math.max(1,Math.hypot(e.clientX-o.x,e.clientY-o.y));
+  view.yaw-=Math.atan2(e.clientY-o.y,e.clientX-o.x)-Math.atan2(f.y-o.y,f.x-o.x)>Math.PI?0:(d=>Math.abs(d)<1?-d:0)(Math.atan2(e.clientY-o.y,e.clientX-o.x)-Math.atan2(f.y-o.y,f.x-o.x));
+ }
+ f.x=e.clientX;f.y=e.clientY;place();
+});
+function up(e){
+ const f=fingers.get(e.pointerId);fingers.delete(e.pointerId);
+ if(f&&!moved&&e.type==='pointerup'){cast(e.clientX,e.clientY);const h=ray.intersectObjects(tiles)[0];if(h)tap(h.object)}
+}
+el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+el.addEventListener('wheel',e=>{view.zoom*=e.deltaY>0?1.1:.9;place()},{passive:true});
+const turn=(k,v)=>()=>{view[k]+=v;place()};
+$('rl').onclick=turn('yaw',-Math.PI/8);$('rr').onclick=turn('yaw',Math.PI/8);
+$('zi').onclick=turn('zoom',-.15);$('zo').onclick=turn('zoom',.15);
+$('home').onclick=()=>{Object.assign(view,{x:1.2,z:.3,yaw:0,zoom:1});place()};
 
-const night=new THREE.Color(0x3b4a7a),day=new THREE.Color(0xbfe6f5);
+/* ---- vòng lặp ---- */
+const marks={},v3=new THREE.Vector3();
+function mark(id,text,x,z){
+ let m=marks[id];if(!m){m=marks[id]=document.createElement('span');$('marks').appendChild(m)}
+ m.hidden=!text;if(!text)return;if(m.textContent!==text)m.textContent=text;
+ v3.set(x,.9,z).project(cam);m.style.left=(v3.x+1)/2*innerWidth+'px';m.style.top=(1-v3.y)/2*innerHeight+'px';
+}
+const night=new THREE.Color(0x3b4a7a),day=new THREE.Color(0xbfe6f5),wp=waterGeo.attributes.position;
 function loop(ms){
  const t=ms/1000;
  const n=Math.max(0,-Math.cos(t/180*Math.PI*2))*.8; // chu kỳ ngày đêm 3 phút
- sky.copy(day).lerp(night,n);hemi.intensity=.62-.25*n;sunL.intensity=.55-.35*n;
- waves.forEach((w,i)=>w.position.x=10+Math.sin(t*.6+i*1.7)*2);
- for(const [id,g] of Object.entries(plantG)){
-  const p=S.plots[id],k=Math.min(1,(Date.now()-p.at)/1000/CROPS[p.k].t);
-  g.scale.setScalar(.35+.65*k);
-  g.children.forEach(c=>{if(c.name==='fruit')c.visible=k>=1});
-  g.position.y=.16+(k>=1?Math.abs(Math.sin(t*3))*.12:0); // cây chín thì nhún
+ sky.copy(day).lerp(night,n);scene.fog.color.copy(sky);hemi.intensity=.62-.25*n;sunL.intensity=.55-.35*n;
+ // sương mù lùi theo camera để màn hình dọc không bị mờ
+ scene.fog.near=base*view.zoom+14;scene.fog.far=base*view.zoom+70;cam.far=base*view.zoom+120;cam.updateProjectionMatrix();
+ for(let i=0;i<wp.count;i++)wp.setY(i,Math.sin(t*1.8+wp.getZ(i)*1.3+wp.getX(i))*.06);wp.needsUpdate=true;
+ clouds.forEach(c=>{c.position.x+=.006;if(c.position.x>36)c.position.x=-36});
+ ducks.forEach((g,i)=>{const a=t*.25+i*.5;g.position.set(10+Math.sin(a*2)*1.2+i*.4,-.12,Math.sin(a)*9);g.rotation.y=Math.atan2(Math.cos(a*2)*2.4,Math.cos(a)*9)});
+ flies.forEach((g,i)=>{g.position.set(-5+i*2.4+Math.sin(t+i)*1.2,1+Math.sin(t*2+i)*.3,(i%2?6:-5)+Math.cos(t*.7+i));g.children[0].rotation.z=Math.sin(t*14)*.8;g.children[1].rotation.z=-g.children[0].rotation.z});
+ for(const tl of tiles){const {kind,id}=tl.userData;if(kind!=='plot')continue;
+  const p=S.plots[id],g=plantG[id];let text='';
+  if(!isOpen(id))text=+id.slice(1)===12+S.extra?'🔒 '+plotPrice():'🔒';
+  else if(p&&g){const l=left(p),k=Math.min(1,1-l/CROPS[p.k].t);
+   g.scale.setScalar(.35+.65*Math.max(0,k));g.children.forEach(c=>{if(c.name==='fruit')c.visible=l<=0});
+   g.position.y=.16+(l<=0?Math.abs(Math.sin(t*3))*.12:0);
+   text=l<=0?'✅':(p.w?'':'💧 ')+l+'s'}
+  mark(id,text,tl.position.x,tl.position.z);
  }
  renderer.render(scene,cam);requestAnimationFrame(loop);
 }
 ui();requestAnimationFrame(loop);
-say('Chạm vào ô đất để trồng cà rốt 🥕');
+say('Kéo để ngắm làng, chạm ô đất để trồng 🥕');
 </script>
 </body>
 </html>
