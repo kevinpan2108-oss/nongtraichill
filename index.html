@@ -35,6 +35,7 @@ button small{display:block;font-weight:500;font-size:11px}
 <div id="cam"><button id="rl" aria-label="Xoay trái">⟲</button><button id="rr" aria-label="Xoay phải">⟳</button><button id="zi" aria-label="Phóng to">＋</button><button id="zo" aria-label="Thu nhỏ">－</button><button id="home" aria-label="Về giữa">⌂</button></div>
 <div id="bottom"><div id="items"></div><div id="tabs"></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="assets.js"></script>
 <script>
 const CROPS={carrot:{n:'Cà rốt',i:'🥕',cost:2,sell:5,t:12,c:0xf08a24,lv:1,xp:2},
  tomato:{n:'Cà chua',i:'🍅',cost:5,sell:12,t:25,c:0xe0433a,lv:1,xp:4},
@@ -77,6 +78,18 @@ const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
 const ball=r=>new THREE.IcosahedronGeometry(r,1);
 const cyl=(a,b,h,s=8)=>new THREE.CylinderGeometry(a,b,h,s);
 
+const vmat=new THREE.MeshLambertMaterial({vertexColors:true});
+const geos={};
+const bytes=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0)).buffer;
+function geoOf(name,red){
+ const key=name+(red?'!':'');if(geos[key])return geos[key];
+ const [p,n,c]=ASSETS[name],P=Float32Array.from(new Int16Array(bytes(p)),v=>v/1000),N=Float32Array.from(new Int8Array(bytes(n)),v=>v/127),C=Float32Array.from(new Uint8Array(bytes(c)),v=>v/255);
+ // nhuộm đá xám thành đá đỏ, giữ nguyên phần cỏ cây xanh
+ if(red)for(let i=0;i<C.length;i+=3){const [r,g,b]=[C[i],C[i+1],C[i+2]];if(g<=r*1.12||b>g*.9){const l=(r+g+b)/3;C[i]=Math.min(1,l*1.45);C[i+1]=l*.74;C[i+2]=l*.5}}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(P,3));g.setAttribute('normal',new THREE.BufferAttribute(N,3));g.setAttribute('color',new THREE.BufferAttribute(C,3));
+ return geos[key]=g;
+}
+function model(name,x,z,sc=1,ry=0,y=0,parent=scene,red=false){const m=new THREE.Mesh(geoOf(name,red),vmat);m.position.set(x,y,z);m.scale.setScalar(sc);m.rotation.y=ry;m.castShadow=m.receiveShadow=true;parent.add(m);return m}
 mesh(box(107,1,160),0x86c35a,-46.5,-.5,0);              // bờ làng
 mesh(box(87,1,160),0x78b350,56.5,-.5,0);                // bờ rừng
 mesh(box(6,.4,160),0x2f7f9e,10,-1,0);                 // đáy sông
@@ -90,11 +103,11 @@ for(let i=0;i<13;i++){const x=7+i*.5,y=.1+Math.sin(i/12*Math.PI)*.7;mesh(box(.52
 // ngẫu nhiên cố định để làng không đổi mỗi lần mở
 let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
 const at=(x,z,sc=1)=>{const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(sc);g.rotation.y=rnd()*6;scene.add(g);return g};
-function tree(g){mesh(cyl(.15,.22,1),0x8a5a36,0,.5,0,g);mesh(ball(.75),0x3f9b4a,0,1.45,0,g);mesh(ball(.5),0x55b35a,.35,1.9,.1,g)}
-function pine(g){mesh(cyl(.14,.18,.6),0x7d5233,0,.3,0,g);for(const [r,y] of [[.8,1],[.62,1.55],[.42,2.05]])mesh(new THREE.ConeGeometry(r,.9,7),0x2f7d4c,0,y,0,g)}
-for(let i=0;i<70;i++)(rnd()<.55?pine:tree)(at(15+rnd()*11,-20+rnd()*40,.8+rnd()*.6));   // khu rừng
-for(let i=0;i<26;i++)tree(at(-12-rnd()*12,rnd()*24-4,.8+rnd()*.5));
-for(let i=0;i<20;i++)pine(at(-24+rnd()*14,-12-rnd()*9,.8+rnd()*.5));
+function tree(g){model('tree_single_B',0,0,1.9,0,0,g)}
+function pine(g){model('tree_single_A',0,0,2,0,0,g)}
+for(let i=0;i<45;i++)(rnd()<.55?pine:tree)(at(15+rnd()*11,-20+rnd()*40,.8+rnd()*.6));   // khu rừng
+for(let i=0;i<12;i++)model(i%2?'trees_A_large':'trees_B_large',-16-rnd()*9,-2+i*2.2,1.6+rnd()*.5,rnd()*6);
+for(let i=0;i<8;i++)model('trees_A_medium',-23+i*1.7,-12-rnd()*7,1.6,rnd()*6);
 for(const [x,z] of [[-6,-9],[-4,-9.2],[-1.5,-9],[-6.3,-6.5],[-6.2,8.5]])tree(at(x,z));
 // đồi hoa
 const petals=[0xff7fa8,0xffd23f,0xffffff,0xb48cff];
@@ -104,22 +117,21 @@ for(const [x,z,r] of [[-14,-8,5],[-10,-11,3.5],[-18,-5,4]]){
 }
 // cỏ, đá, hoa dại
 for(let i=0;i<260;i++){const x=-24+rnd()*30,z=-20+rnd()*40;if(Math.abs(x)<7&&Math.abs(z)<10)continue;
- const k=rnd();const m=k<.7?mesh(new THREE.ConeGeometry(.12,.4,4),0x5fa844,x,.18,z):k<.85?mesh(ball(.2+rnd()*.2),0xaab0a6,x,.08,z):mesh(ball(.13),petals[i%4],x,.15,z);m.castShadow=false}
-for(const z of [-3,2,9,13]){const m=mesh(cyl(.45,.45,.04,10),0x5fae55,7.9+rnd()*.6,-.2,z);mesh(ball(.14),0xff9fc0,0,.12,0,m)}
+ const k=rnd();const m=k<.7?mesh(new THREE.ConeGeometry(.12,.4,4),0x5fa844,x,.18,z):k<.85?model(rnd()<.5?'rock_single_A':'rock_single_C',x,z,2+rnd()*1.5,rnd()*6):mesh(ball(.13),petals[i%4],x,.15,z);m.castShadow=false}
+for(const z of [-3,2,9,13]){model('waterlily_A',7.9+rnd()*.6,z,5,rnd()*6,-.2);model('waterplant_A',12.6,z+1,4,rnd()*6,-.25)}
 // nhà
-function house(x,z,wall,roofC){const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);
- mesh(box(2.8,1.8,2.2),wall,0,.9,0,g);const r=mesh(new THREE.ConeGeometry(2.3,1.3,4),roofC,0,2.45,0,g);r.rotation.y=Math.PI/4;
- mesh(box(.6,1.1,.1),0x8a5a36,0,.55,1.13,g);for(const dx of [-.85,.85])mesh(box(.5,.5,.08),0x9fdcf0,dx,1.05,1.13,g);mesh(box(.35,.9,.35),0xa8705a,.8,2.6,-.3,g)}
-house(2,-7.5,0xfff0cf,0xd9674a);house(-10,4,0xfde2d0,0x4f8fbf);house(-9,11,0xe9f3d5,0xc98a3d);
+model('building_home_B_red',2,-7.5,2.7);
+model('building_home_A_blue',-10,4,3,Math.PI/2);model('building_home_B_green',-10,11,2.6,Math.PI/2);
+for(const [n,x,z,sc] of [['barrel',3.9,-6.6,3],['crate_A_big',4.5,-6.8,3],['sack',.3,-6.4,4],['wheelbarrow',-4.3,4.3,2.6],['tent',-12,8,3],['barrel',-8.6,4.8,3],['flag_blue',5.6,3.2,3]])model(n,x,z,sc,rnd()*6);
 for(let z=-8;z<14;z+=1.1)mesh(box(1,.04,.9),0xd9c193,-7.2,.02,z).castShadow=false; // đường làng
 // mây, vịt, bướm
 const clouds=[],ducks=[],flies=[];
-for(let i=0;i<7;i++){const g=new THREE.Group();for(const [dx,r] of [[0,1.2],[1.2,.8],[-1.2,.9]]){const m=mesh(ball(r),0xffffff,dx,0,0,g);m.castShadow=m.receiveShadow=false}g.position.set(-30+i*9,11+rnd()*3,-24-rnd()*14);g.userData.live=true;scene.add(g);clouds.push(g)}
+for(let i=0;i<7;i++){const g=new THREE.Group();const c=model('cloud_big',0,0,1,0,0,g);c.castShadow=c.receiveShadow=false;g.position.set(-30+i*9,11+rnd()*3,-24-rnd()*14);g.userData.live=true;scene.add(g);clouds.push(g)}
 for(let i=0;i<3;i++){const g=new THREE.Group();mesh(ball(.3),0xffffff,0,0,0,g);mesh(ball(.18),0xffffff,0,.28,.22,g);mesh(box(.12,.07,.16),0xf59a23,0,.26,.42,g);g.userData.live=true;scene.add(g);ducks.push(g)}
 for(let i=0;i<5;i++){const g=new THREE.Group();for(const x of [-.09,.09])mesh(box(.16,.02,.12),petals[i%4],x,0,0,g);g.userData.live=true;scene.add(g);flies.push(g)}
 
 // rừng viền xa
-for(let i=0;i<110;i++){const side=i%3;const x=side===0?-28-rnd()*22:side===1?28+rnd()*18:-28+rnd()*30;const z=side===2?24+rnd()*20:-40+rnd()*80;pine(at(x,z,1+rnd()*.8))}
+for(let i=0;i<110;i++){const side=i%3;const x=side===0?-28-rnd()*22:side===1?28+rnd()*18:-28+rnd()*30;const z=side===2?24+rnd()*20:-40+rnd()*80;model('tree_single_A',x,z,2+rnd()*1.6,rnd()*6).castShadow=false}
 // vạt cỏ đậm nhạt
 for(let i=0;i<60;i++){const x=-26+rnd()*30,z=-22+rnd()*44;const m=mesh(cyl(.8+rnd()*1.6,.8+rnd()*1.6,.02,7),i%2?0x8fca60:0x7dba52,x,.005+i*.0001,z);m.castShadow=false}
 // bụi cây, lau sậy, bọt nước ven bờ
@@ -132,14 +144,9 @@ function rail(x1,z1,x2,z2){const n=Math.round(Math.hypot(x2-x1,z2-z1)/.9),a=Math
  for(let i=0;i<=n;i++)mesh(box(.13,.55,.13),0xf6e3bd,x1+(x2-x1)*i/n,.27,z1+(z2-z1)*i/n);
  for(const y of [.22,.42])mesh(box(.06,.07,Math.hypot(x2-x1,z2-z1)),0xe8cf9f,(x1+x2)/2,y,(z1+z2)/2).rotation.y=a}
 rail(-3.65,-3.6,3.7,-3.6);rail(-3.65,-3.6,-3.65,3.7);rail(3.7,-3.6,3.7,3.7);rail(-3.65,3.7,-.9,3.7);rail(1.2,3.7,3.7,3.7);
-// quầy chợ
-mesh(box(2,.7,.8),0xb98352,-9.3,.35,-2);for(const x of [-10.2,-8.4])mesh(box(.1,1.8,.1),0x7d5233,x,.9,-2.3);
-for(let i=0;i<6;i++)mesh(box(.36,.1,1.3),i%2?0xfff3dc:0xe0574a,-10.2+i*.36,1.85,-2).rotation.x=.2;
-for(const [x,c] of [[-9.9,0xf08a24],[-9.4,0xe0433a],[-8.9,0xf6df4a]])for(const dx of [0,.17])mesh(ball(.13),c,x+dx,.82,-1.9);
-// cối xay gió
-mesh(cyl(.6,1,3.2,8),0xf7ead0,-5,1.6,-13);mesh(new THREE.ConeGeometry(.9,1,8),0xc0553f,-5,3.7,-13);
-const mill=new THREE.Group();mill.position.set(-5,3,-12.05);mill.userData.live=true;scene.add(mill);
-for(let i=0;i<4;i++){const arm=new THREE.Group();arm.rotation.z=i*Math.PI/2;mill.add(arm);mesh(box(.1,1.9,.08),0x8a5a36,0,.95,0,arm);mesh(box(.45,1.3,.04),0xfff3dc,.25,1.2,0,arm)}
+// quầy chợ, giếng, cối xay gió
+model('building_market_red',-10,-2,1.9,Math.PI/2);model('building_well_blue',-9.5,1.2,1.9);
+model('building_windmill_red',-5.4,-13,3.2,.3);
 // thuyền nhỏ
 const boat=new THREE.Group();boat.userData.live=true;scene.add(boat);
 mesh(box(.9,.25,1.8),0xa86b3c,0,0,0,boat);mesh(box(.6,.1,1.4),0x7d5233,0,.14,0,boat);for(const z of [-1.05,1.05])mesh(new THREE.ConeGeometry(.45,.5,4),0xa86b3c,0,0,z,boat).rotation.x=z>0?Math.PI/2:-Math.PI/2;
@@ -148,26 +155,16 @@ const glow=new THREE.MeshBasicMaterial({color:0xfff0c0});
 for(const z of [-6,0,6,12]){mesh(cyl(.06,.08,1.3),0x5b4636,-7.9,.65,z);const l=new THREE.Mesh(ball(.2),glow);l.position.set(-7.9,1.4,z);l.userData.live=true;scene.add(l)}
 
 /* ---- thị trấn, hồ và núi đá đỏ ---- */
-// núi đá đỏ nhiều tầng
-for(let i=0;i<22;i++){const x=-34+i*3.3+rnd()*1.5,z=-29-rnd()*5;let y=0,r=2.4+rnd()*1.8;
- for(let j=0;j<3;j++){const h=2+rnd()*2.2;mesh(cyl(r*.72,r,h,6),[0xb9533a,0xd06a43,0xe08552,0xc85f3e][(i+j)%4],x+rnd()*.6,y+h/2,z,scene).rotation.y=rnd()*3;y+=h;r*=.68}}
-// nhà phố nhiều tầng
-function building(x,z,w,h,d,wall,roofC,y=0){
- mesh(box(w,h,d),wall,x,y+h/2,z);
- mesh(box(w+.35,.18,d+.35),roofC,x,y+h+.08,z);
- const r=mesh(new THREE.ConeGeometry(.72,.8,4),roofC,x,y+h+.56,z);r.rotation.y=Math.PI/4;r.scale.set(w,1,d);
- for(let fy=.6;fy<h-.2;fy+=.9)for(let fx=-w/2+.45;fx<w/2-.25;fx+=.7){
-  mesh(box(.42,.52,.06),0xfff3dc,x+fx,y+fy,z+d/2+.02);mesh(box(.3,.4,.08),0x3d6f8c,x+fx,y+fy,z+d/2+.04)}
- mesh(box(w*.9,.1,.5),0x8a5a36,x,y+1,z+d/2+.25);
-}
-const walls=[0xf2dcae,0xe8a86b,0xd9e4e0,0xf4c7a1,0xc9d8ea,0xefe6cf],roofs=[0x2f79b8,0x3a9aa8,0x46566e,0xc4553c,0x2f79b8];
-mesh(box(17,1.4,6),0xb99a78,1,.7,-21);mesh(box(17.3,.2,6.3),0xd9c3a0,1,1.45,-21); // nền đá cao
-for(let i=0;i<7;i++)building(-6+i*2.35,-22+rnd()*1.2,1.9,2.4+rnd()*2.4,2,walls[i%6],roofs[i%5],1.5);
-for(let i=0;i<5;i++)building(-4.6+i*2.8,-17+rnd()*.5,2,1.5+rnd()*1.2,1.8,walls[(i+3)%6],roofs[(i+2)%5]);
-for(let i=0;i<4;i++)mesh(box(2,.35*(i+1),.5),0xcdb593,8,.175*(i+1),-16.5-i*.5); // bậc thang
-// tháp nước
-for(const dx of [-.6,.6])for(const dz of [-.6,.6])mesh(box(.15,4,.15),0x6e4a32,10.8+dx*.1-2+dx,2,-19+dz);
-mesh(cyl(1,1,1.5,10),0x9c6a45,8.8,4.6,-19);mesh(new THREE.ConeGeometry(1.2,.8,10),0x2f79b8,8.8,5.75,-19);
+// núi đá đỏ
+const peaks=['mountain_A_grass_trees','mountain_B_grass','mountain_C_grass_trees','mountain_A','mountain_C'];
+for(let i=0;i<17;i++)model(peaks[i%5],-34+i*4.2+rnd(),-30-rnd()*3,3.4+rnd()*1.6,rnd()*6,0,scene,true).castShadow=false;
+for(let i=0;i<13;i++)model(peaks[(i+3)%5],-32+i*5.4,-37,6+rnd()*2,rnd()*6,0,scene,true).castShadow=false;
+// thị trấn trên nền đá cao
+mesh(box(18,1.2,7),0xb99a78,1,.6,-21.5);mesh(box(18.3,.2,7.3),0xd9c3a0,1,1.25,-21.5);
+model('building_castle_blue',1,-23,2.2,0,1.35);
+for(const [n,x,z,sc] of [['building_tower_A_blue',-6.6,-22,2.4],['building_tavern_blue',-4,-20,2.5],['building_church_blue',5.4,-21,2.6],['building_tower_B_red',8.6,-22.5,2.1],['building_home_B_blue',-7,-19.3,2],['building_home_A_yellow',3.2,-19,2.3],['building_home_A_red',7.8,-19.2,2.3],['building_home_B_green',-1.6,-19,1.9]])model(n,x,z,sc,0,1.35);
+for(const [n,x,z] of [['building_home_A_blue',-4.6,-16.3],['building_home_B_red',5,-16.2],['building_blacksmith_green',-9,-16]])model(n,x,z,2.2);
+for(let i=0;i<4;i++)mesh(box(2,.33*(i+1),.45),0xcdb593,1.2,.165*(i+1),-16.2-i*.45); // bậc thang
 // hồ xanh ngọc, bờ đá, tượng
 const disc=(r,h,c,y)=>{const m=mesh(cyl(r,r,h,28),c,-.3,y,-12.6);m.scale.z=.68;m.castShadow=false;return m};
 disc(3.5,.14,0xe9d3a4,.07);disc(3,.04,0x2fb9b4,.16);disc(2.1,.04,0x55d3c6,.175);
@@ -178,13 +175,12 @@ for(let x=-30;x<6;x+=.6)mesh(box(.18,.06,1.3),0x7d5233,x,.04,15.5);
 for(const z of [15.1,15.9])mesh(box(36,.1,.1),0x6b6f75,-12,.12,z);
 
 /* gộp mọi hình đứng yên thành vài lưới lớn: ít lệnh vẽ hơn nhiều trên điện thoại */
-const vmat=new THREE.MeshLambertMaterial({vertexColors:true});
 function merge(list,inv){
  const P=[],N=[],C=[];
  for(const m of list){const g=m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone();
   g.applyMatrix4(inv?new THREE.Matrix4().multiplyMatrices(inv,m.matrixWorld):m.matrixWorld);
-  const p=g.attributes.position.array,n=g.attributes.normal.array,c=m.material.color;
-  for(let i=0;i<p.length;i+=3){P.push(p[i],p[i+1],p[i+2]);N.push(n[i],n[i+1],n[i+2]);C.push(c.r,c.g,c.b)}
+  const p=g.attributes.position.array,n=g.attributes.normal.array,c=m.material.color,vc=g.attributes.color&&g.attributes.color.array;
+  for(let i=0;i<p.length;i+=3){P.push(p[i],p[i+1],p[i+2]);N.push(n[i],n[i+1],n[i+2]);vc?C.push(vc[i],vc[i+1],vc[i+2]):C.push(c.r,c.g,c.b)}
   g.dispose();m.geometry.dispose();m.parent.remove(m)}
  const g=new THREE.BufferGeometry();
  for(const [k,a] of [['position',P],['normal',N],['color',C]])g.setAttribute(k,new THREE.Float32BufferAttribute(a,3));
@@ -203,7 +199,7 @@ function bake(group){ // gộp các khối con của một nhóm (cây trồng, 
  const zone={};for(const m of all){const p=m.getWorldPosition(new THREE.Vector3()),big=m.geometry.parameters&&m.geometry.parameters.depth>40;
   const k=big?'ground':(p.x<-14?'w':p.x>14?'e':'m')+(p.z<-10?'n':p.z>12?'s':'c')+(m.castShadow?'1':'0');(zone[k]=zone[k]||[]).push(m)}
  for(const [k,l] of Object.entries(zone)){const m=merge(l);m.castShadow=k.endsWith('1');m.receiveShadow=true;scene.add(m)}
- for(const blade of mill.children)bake(blade);bake(boat);
+ bake(boat);
 }
 
 /* ---- ô đất & ô trang trí ---- */
@@ -402,7 +398,7 @@ function loop(ms){
  if(ms-last<30)return; // tối đa khoảng 30 khung/giây cho đỡ nóng máy, đỡ hao pin
  const t=ms/1000,dt=Math.min(.1,(ms-last)/1000);last=ms;watch(ms);
  if(!fingers.size)place(dt);
- mill.rotation.z=-t*.8;boat.position.set(9.2,-.18+Math.sin(t*1.5)*.04,8+Math.sin(t*.2)*1.5);boat.rotation.z=Math.sin(t*1.2)*.04;
+ boat.position.set(9.2,-.18+Math.sin(t*1.5)*.04,8+Math.sin(t*.2)*1.5);boat.rotation.z=Math.sin(t*1.2)*.04;
  glow.color.setHex(0xd9d0b8).lerp(new THREE.Color(0xffd24a),Math.min(1,Math.max(0,-Math.cos(t/180*Math.PI*2))*1.6));
  const n=Math.max(0,-Math.cos(t/180*Math.PI*2))*.8; // chu kỳ ngày đêm 3 phút
  sky.copy(day).lerp(night,n);scene.fog.color.copy(sky);hemi.intensity=.55-.2*n;sunL.intensity=.78-.58*n;

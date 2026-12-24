@@ -53,6 +53,10 @@ Trồng trọt → Câu cá → Thu hoạch → Chế biến, bán hàng → Ki�
 
 Xây dựng game nông trại 3D thư giãn, lấy cảm hứng từ cuộc sống miền quê ven sông, kết hợp trồng trọt, câu cá, chăn nuôi, xây dựng và trang trí. Điểm hấp dẫn nhất là người chơi có thể tự tạo nên một ngôi làng mang phong cách riêng của mình.
 
+## Tài nguyên
+
+Mô hình 3D: [KayKit Medieval Hexagon Pack](https://github.com/KayKit-Game-Assets/KayKit-Medieval-Hexagon-Pack-1.0) của Kay Lousberg (CC0), đóng gói trong `assets.js`.
+
 ## Chơi thử bản demo
 
 Mở `index.html` bằng trình duyệt (cần mạng để tải Three.js). Vòng chơi: trồng → thu hoạch → bán → trang trí. Tiến trình lưu trên máy.
